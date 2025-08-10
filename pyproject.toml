@@ -1,0 +1,9 @@
+[project]
+name = "rfdetr"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"
+dependencies = [
+    "lightning>=2.5.2",
+    "notebook>=7.4.4",
+]
