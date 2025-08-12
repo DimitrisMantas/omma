@@ -66,10 +66,10 @@ class ObjectDetectionTask(LightningModule):
         # num_classes: int | None = None,
         # TODO: Add trainable backbone layers and kwargs?
         optimizer: str | type[torch.optim.Optimizer] = "AdamW",
-        optimizer_cfg: dict[str, Any] | None = None,
+        optimizer_config: dict[str, Any] | None = None,
         lr_scheduler: str
         | type[torch.optim.lr_scheduler.LRScheduler] = "CosineAnnealingLR",
-        lr_scheduler_cfg: dict[str, Any] | None = None,
+        lr_scheduler_config: dict[str, Any] | None = None,
         warmup_epochs: int = 0,
     ) -> None:
         super().__init__()
@@ -161,7 +161,7 @@ class ObjectDetectionTask(LightningModule):
     def configure_optimizer(self) -> Optimizer:
         cls, cfg = self.resolve_optim_module_cls_and_cfg(
             cls=self.hparams.optimizer,
-            cfg=self.hparams.optimizer_cfg,
+            cfg=self.hparams.optimizer_config,
             parent_package=torch.optim,
         )
         # Specify the model parameters manually.
@@ -175,7 +175,7 @@ class ObjectDetectionTask(LightningModule):
 
         cls, cfg = self.resolve_optim_module_cls_and_cfg(
             cls=self.hparams.lr_scheduler,
-            cfg=self.hparams.lr_scheduler_cfg,
+            cfg=self.hparams.lr_scheduler_config,
             parent_package=torch.optim.lr_scheduler,
         )
 
@@ -370,7 +370,7 @@ if __name__ == "__main__":
             num_classes=len(dm.dataset_cls.class_names),
         )
 
-        task = ObjectDetectionTask(model, lr_scheduler_cfg=dict(T_max=NUM_EPOCHS))
+        task = ObjectDetectionTask(model, lr_scheduler_config=dict(T_max=NUM_EPOCHS))
 
         train(
             task,
