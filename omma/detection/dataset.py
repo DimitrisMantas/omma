@@ -362,7 +362,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
 
 # TODO: Add verification functionality.
-class PlasticObjectDetectionDataset(ObjectDetectionDataset):
+class CanalLitterDetectionDataset(ObjectDetectionDataset):
     annotation_filename = "_annotations.coco.json"
 
     # TODO: Check if this is available in the annotation file.
@@ -407,7 +407,7 @@ if __name__ == "__main__":
     import lightning.pytorch.trainer.states
 
     from omma.detection.datamodule import (
-        PlasticObjectDetectionDataModule,
+        CanalLitterDetectionDataModule,
         append_torchvision_model_outputs_to_batch,
         object_detection_unbind_fn,
     )
@@ -417,7 +417,7 @@ if __name__ == "__main__":
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    datamodule = PlasticObjectDetectionDataModule(
+    datamodule = CanalLitterDetectionDataModule(
         root=r"C:\Users\Dimit\PycharmProjects\rfdetr\temp\data\DSAIE-PROJECT-PLASTIC-1",
     )
     datamodule.prepare_data()

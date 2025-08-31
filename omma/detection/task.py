@@ -15,7 +15,7 @@ from torch.optim.lr_scheduler import LRScheduler
 from torchmetrics import MetricCollection
 from typing_extensions import override
 
-from omma.detection.datamodule import PlasticObjectDetectionDataModule
+from omma.detection.datamodule import CanalLitterDetectionDataModule
 from omma.detection.dataset import DatasetSplit, ObjectDetectionBatch, TensorDict
 from omma.training.callbacks import (
     TensorBoardPlotter,
@@ -355,9 +355,7 @@ if __name__ == "__main__":
 
         NUM_EPOCHS = 100
 
-        dm = PlasticObjectDetectionDataModule(
-            root=r"C:\Users\Dimit\PycharmProjects\rfdetr\temp\data\DSAIE-PROJECT-PLASTIC-1",
-            # debug=True,
+        dm = CanalLitterDetectionDataModule(
             batch_size=2,
             pin_memory=True,
             drop_last=True,

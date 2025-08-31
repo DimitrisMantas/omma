@@ -16,12 +16,12 @@ from torch.utils.data import DataLoader
 from typing_extensions import override
 
 from omma.detection.dataset import (
+    CanalLitterDetectionDataset,
     DatasetSplit,
     ObjectDetectionBatch,
     ObjectDetectionDataset,
     ObjectDetectionSample,
     ObjectDetectionSampleKey,
-    PlasticObjectDetectionDataset,
     TensorDict,
 )
 from omma.transforms.utils import build_inverse_normalization
@@ -342,7 +342,7 @@ def MinMaxScaleAndNormalize24BitImage(
     )
 
 
-class PlasticObjectDetectionDataModule(ObjectDetectionDataModule):
+class CanalLitterDetectionDataModule(ObjectDetectionDataModule):
     train_transform = MinMaxScaleAndNormalize24BitImage().extend(
         [
             # TODO: Add random resizing and cropping augmentations.
@@ -358,4 +358,4 @@ class PlasticObjectDetectionDataModule(ObjectDetectionDataModule):
     test_inverse_transform = build_inverse_normalization(test_transform)
 
     def __init__(self, root: str | PathLike[str], **kwargs) -> None:
-        super().__init__(PlasticObjectDetectionDataset, root=root, **kwargs)
+        super().__init__(CanalLitterDetectionDataset, root=root, **kwargs)
