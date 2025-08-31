@@ -93,11 +93,17 @@ class TrainingBatchVariabilityChecker(lightning.pytorch.callbacks.Callback):
 
 # TODO: Warn if the user requests more batches than there are in an epoch.
 class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
-    def __init__(self, num_batches: int = 10, sample_index: int = 0):
+    def __init__(
+        self,
+        num_batches: int = 10,
+        sample_index: int = 0,
+        plot_on_sanity_check: bool = True,
+    ) -> None:
         super().__init__()
 
         self.num_batches = num_batches
         self.sample_index = sample_index
+        self.plot_on_sanity_check = plot_on_sanity_check
 
     def plot_sample(
         self,
@@ -200,6 +206,10 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
         batch_index: int,
         dataloader_index: int = 0,
     ) -> None:
+        if trainer.sanity_checking:
+            if not self.plot_on_sanity_check:
+                return
+
         self.plot_sample(
             trainer,
             lightning_module,
