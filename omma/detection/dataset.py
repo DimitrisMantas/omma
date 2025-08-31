@@ -221,7 +221,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             return None
 
         # (B) x C x W x H -> C x W x H
-        image = sample["image"].detach().cpu().squeeze(dim=0)
+        image = sample["image"].detach().clone().cpu().squeeze(dim=0)
 
         image_min = image.min()
         image_max = image.max()
@@ -271,7 +271,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
             imdata = torchvision.utils.draw_bounding_boxes(
                 image,
-                boxes=sample[box_key].detach().cpu(),
+                boxes=sample[box_key].detach().clone().cpu(),
                 # TODO: Refactor the double loop over the sample.
                 labels=labels,
                 colors=[self.class_colors[label] for label in sample[label_key]],
