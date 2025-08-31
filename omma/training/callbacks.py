@@ -130,7 +130,9 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
             warnings.warn(
                 f"The Trainer is not associated with a Logger."
                 f" "
-                f"Plotting has been disabled.",
+                f"Plotting has been disabled."
+                f""
+                f"Hint: Ensure that the Trainer has been instantiated with the corresponding default or '[.., TensorBoardLogger,...]' (i.e., an 'Iterable' containing 'TensorBoardLogger') as the 'logger' argument.'",
                 UserWarning,
             )
             return None
@@ -145,7 +147,9 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
                 warnings.warn(
                     f"The Trainer is not associated with a TensorBoardLogger."
                     f" "
-                    f"Plotting has been disabled.",
+                    f"Plotting has been disabled."
+                    f""
+                    f"Hint: Ensure that the Trainer has been instantiated with the corresponding default or '[.., TensorBoardLogger,...]' (i.e., an 'Iterable' containing 'TensorBoardLogger') as the 'logger' argument.'",
                     UserWarning,
                 )
                 return None
