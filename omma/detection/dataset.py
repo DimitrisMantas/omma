@@ -146,19 +146,25 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             )
 
         filepath = os.path.join(root, filename)
-        if os.path.isfile(filepath) and not overwrite:
-            if checksum:
-                if not cls._verify_checksum(filepath):
-                    warnings.warn(
-                        f"The dataset already exists at the specified path: {filepath} but the relevant checksum verification failed."
-                        f" "
-                        f"Consider re-downloading the dataset by enabling the 'overwrite' flag.",
-                        UserWarning,
-                    )
-            print(
-                f"The dataset already exists at the specified path: {filepath} and will not be overwritten."
+        if os.path.isfile(filepath):
+            if overwrite:
+                warnings.warn(
+                    f"The specified path: {filepath} exists in the system and the 'overwrite' flag has been enabled."
+                    f" "
+                    f"The dataset will be re-downloaded.",
+                    UserWarning,
+                )
+            else:
+                if checksum:
+                    cls._verify_checksum(filepath)
+                return None
+        else:
+            warnings.warn(
+                f"The specified path: {filepath} does not exist in the system."
+                f" "
+                f"The status of the 'overwrite' flag will be ignored.",
+                UserWarning,
             )
-            return None
 
         with open(filepath, mode="wb") as f:
             with tqdm.tqdm(
@@ -297,9 +303,11 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         elif md5 != cls.md5:
             match = False
             warnings.warn(
-                f"Computed MD5 hash: {md5} does not match the expected checksum: {cls.md5}."
+                f"The computed MD5 hash: {md5} does not match the expected checksum: {cls.md5}."
                 f" "
-                f"The dataset may be corrupted.",
+                f"The dataset may be corrupted."
+                f" "
+                f"Hint: Consider re-downloading the dataset with the 'overwrite' flag enabled.",
                 UserWarning,
             )
 

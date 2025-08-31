@@ -122,7 +122,7 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
         logger = trainer.logger
         if logger is None:
             warnings.warn(
-                f"The Trainer is being used without a logger."
+                f"The Trainer is not associated with a Logger."
                 f" "
                 f"Plotting has been disabled.",
                 UserWarning,
@@ -137,7 +137,7 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
                     break
             if not isinstance(logger, TensorBoardLogger):
                 warnings.warn(
-                    f"The Trainer is not associated with TensorBoardLogger."
+                    f"The Trainer is not associated with a TensorBoardLogger."
                     f" "
                     f"Plotting has been disabled.",
                     UserWarning,
@@ -145,9 +145,13 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
                 return None
 
         datamodule = getattr(trainer, "datamodule", None)
-        # TODO: Check if and when this can happen.
+        # TODO: Use the appropriate Trainer method depending on the current running stage.
         if datamodule is None:
-            raise RuntimeError("The DataModule is null.")
+            raise RuntimeError(
+                f"The Trainer is not associated with a DataModule."
+                f" "
+                f"Hint: Use the 'datamodule' instead of '*dataloaders' argument when calling the 'Trainer.fit()' method."
+            )
 
         if not hasattr(datamodule, "plot"):
             warnings.warn(
@@ -166,9 +170,9 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
             samples[sample_index]
         except IndexError:
             warnings.warn(
-                f"The provided sample index: {self.sample_index} is larger than the batch size: {len(samples)}."
+                f"The provided sample index: {self.sample_index} is larger than the corresponding batch size: {len(samples)}."
                 f" "
-                f"The first sample will be plotted."
+                f"The first sample will be plotted instead."
             )
             sample_index = 0
         sample = samples[sample_index]

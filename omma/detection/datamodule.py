@@ -141,6 +141,14 @@ class ObjectDetectionDataModule(LightningDataModule):
 
     @override
     def setup(self, stage: str) -> None:
+        if self.trainer is None:
+            warnings.warn(
+                f"The DataModule is not associated with a Trainer."
+                f" "
+                f"Automatic forward transforms have been disabled.",
+                UserWarning,
+            )
+
         if stage == lightning.pytorch.trainer.states.TrainerFn.FITTING:
             self.train_dataset = self.dataset_cls(
                 self.root, split=DatasetSplit.TRAIN, debug=self.debug
@@ -160,7 +168,7 @@ class ObjectDetectionDataModule(LightningDataModule):
         self, batch: TensorDict, dataloader_idx: int
     ) -> TensorDict:
         if self.trainer is None:
-            raise RuntimeError("The Trainer is null.")
+            raise RuntimeError("The DataModule is not associated with a Trainer.")
 
         if self.trainer.training:
             transform = self.train_transform
@@ -172,8 +180,8 @@ class ObjectDetectionDataModule(LightningDataModule):
             self._raise_on_inference()
         else:
             if self.trainer.interrupted:
-                raise RuntimeError("The Trainer has been interrupted.")
-            raise RuntimeError(f"Invalid running stage: {self.trainer.state.stage}.")
+                raise RuntimeError("The associated Trainer has been interrupted.")
+            raise RuntimeError(f"The associated Trainer is not running.")
 
         if transform is not None:
             batch = transform(batch)
@@ -210,9 +218,9 @@ class ObjectDetectionDataModule(LightningDataModule):
 
         if dataset is None:
             warnings.warn(
-                f"All datasets are null."
+                f"No associated dataset has been initialized."
                 f" "
-                f"If using the DataModule without a Trainer, ensure that the 'setup()' hook has been called with 'fit', 'validate', or 'test' as the 'stage' argument.",
+                f"Hint: If using the DataModule with no associated Trainer, ensure that the 'setup()' hook has been called with 'fit', 'validate', or 'test' as the 'stage argument.",
                 UserWarning,
             )
             return None
@@ -222,16 +230,28 @@ class ObjectDetectionDataModule(LightningDataModule):
             dataset = dataset.dataset
 
         if transform is not None:
+            #  TODO: We basically do this because the transforms are applied after the batch has been transferred to the correct device, but this hook is called by the Trainer. Hence, when the DataModule is not associated with a Trainer, no forward transforms are applied automatically. Maybe transform on another hook if there is no Trainer?
             if self.trainer is None:
                 warnings.warn(
-                    f"The DataModule is being used without a Trainer."
+                    "The DataModule is not associated with a Trainer."
                     f" "
-                    f"Automatic transform application has been disabled."
+                    f"No inverse transform will be applied to the provided sample."
                     f" "
-                    f"If the sample has been manually transformed, the inverse transform must also be applied manually.",
+                    f"Hint: When the 'DataModule' is used with no associated Trainer, automatic forward transforms are disabled."
+                    f" "
+                    f"If the provided sample has been manually transformed, the user is responsible for applying the corresponding inverse before plotting it.",
                     UserWarning,
                 )
             sample = transform(sample)
+
+        if not hasattr(dataset, "plot"):
+            warnings.warn(
+                f"The DataModule is not associated with a Dataset with a 'plot()' method."
+                f" "
+                f"Plotting has been disabled.",
+                UserWarning,
+            )
+            return None
 
         return dataset.plot(sample)
 
@@ -240,7 +260,7 @@ class ObjectDetectionDataModule(LightningDataModule):
 
         if dataset is None:
             raise RuntimeError(
-                f"{ {k: v for k, v in zip(DatasetSplit, ['Training', 'Validation', 'Test'])}[split] } dataset is null."
+                f"The associated { {k: v for k, v in zip(DatasetSplit, ['training', 'validation', 'test'])}[split] } dataset has not been initialized."
             )
 
         return DataLoader(
@@ -263,21 +283,21 @@ class ObjectDetectionDataModule(LightningDataModule):
             return min(self.batch_size, max_workers)
         elif self.batch_size > max_workers:
             warnings.warn(
-                f"Number of specified worker processes: {num_workers} is smaller than batch size: {self.batch_size}.",
+                f"The specified number of worker processes: {num_workers} is smaller than the corresponding batch size: {self.batch_size}.",
                 UserWarning,
             )
         elif self.batch_size < max_workers <= max_workers:
             warnings.warn(
-                f"Number of specified worker processes: {num_workers} is larger than batch size: {self.batch_size}."
+                f"The specified number of worker processes: {num_workers} is larger than the corresponding batch size: {self.batch_size}."
                 f" "
-                f"Improved data loading performance due to excess workers is not guaranteed.",
+                f"Hint: Improved data loading performance due to excess workers is not guaranteed.",
                 UserWarning,
             )
         elif max_workers <= max_workers:
             warnings.warn(
-                f"Number of specified worker processes: {num_workers} is larger than half the total number of logical CPUs in the system."
+                f"The specified number of worker processes: {num_workers} is larger than half the total number of logical CPUs in the system."
                 f" "
-                f"Using too many workers may lead to OOM errors due to excessive RAM paging."
+                f"Hint: Excess workers may lead to OOM errors due to excessive RAM paging."
                 f" "
                 f"See https://docs.pytorch.org/docs/stable/data.html#multi-process-data-loading for more information.",
                 UserWarning,
@@ -294,9 +314,7 @@ class ObjectDetectionDataModule(LightningDataModule):
             return persistent_workers if persistent_workers is not None else False
 
     def _raise_on_inference(self) -> None:
-        raise NotImplementedError(
-            f"{self.__class__.__name__} does not support inference."
-        )
+        raise NotImplementedError(f"Inference is not currently supported.")
 
 
 # TODO: Convert to a class to stop the type checker from complaining?
