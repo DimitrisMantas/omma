@@ -357,31 +357,5 @@ class PlasticObjectDetectionDataModule(ObjectDetectionDataModule):
     valid_inverse_transform = build_inverse_normalization(valid_transform)
     test_inverse_transform = build_inverse_normalization(test_transform)
 
-    def __init__(
-        self,
-        root: str | PathLike[str],
-        debug: bool = False,
-        download: bool = False,
-        overwrite: bool = False,
-        checksum: bool = False,
-        batch_size: int = 1,
-        num_workers: int | None = None,
-        pin_memory: bool = False,
-        drop_last: bool = False,
-        prefetch_factor: int | None = None,
-        persistent_workers: bool | None = None,
-    ) -> None:
-        super().__init__(
-            PlasticObjectDetectionDataset,
-            root,
-            debug,
-            download,
-            overwrite,
-            checksum,
-            batch_size,
-            num_workers,
-            pin_memory,
-            drop_last,
-            prefetch_factor,
-            persistent_workers,
-        )
+    def __init__(self, root: str | PathLike[str], **kwargs) -> None:
+        super().__init__(PlasticObjectDetectionDataset, root=root, **kwargs)
