@@ -166,6 +166,8 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
                 UserWarning,
             )
 
+        os.makedirs(pathlib.Path(filepath).parent, exist_ok=True)
+
         with open(filepath, mode="wb") as f:
             with tqdm.tqdm(
                 total=int(response.headers.get("Content-Length", 0)),
