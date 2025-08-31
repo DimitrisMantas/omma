@@ -161,7 +161,9 @@ class ObjectDetectionDataModule(LightningDataModule):
                 self.root, split=DatasetSplit.VALID, debug=self.debug
             )
         elif stage == lightning.pytorch.trainer.states.TrainerFn.TESTING:
-            self.test_dataset = self.dataset_cls(self.root, split=DatasetSplit.TEST)
+            self.test_dataset = self.dataset_cls(
+                self.root, split=DatasetSplit.TEST, debug=self.debug
+            )
 
     @override
     def on_after_batch_transfer(
