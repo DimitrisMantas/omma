@@ -316,7 +316,7 @@ class ObjectDetectionDataModule(LightningDataModule):
             return persistent_workers if persistent_workers is not None else False
 
     def _raise_on_inference(self) -> None:
-        raise NotImplementedError(f"Inference is not currently supported.")
+        raise NotImplementedError("Inference is not currently supported.")
 
 
 # TODO: Convert to a class to stop the type checker from complaining?
