@@ -1,44 +1,22 @@
 from typing import Any
 
-import kornia.augmentation as K
+import kornia.geometry.transform
 import torch
-from kornia.geometry.transform import hflip, rotate, vflip
-from torch import Tensor
 from typing_extensions import override
 
 
 # TODO: Test this class.
-class RandomDiagonalFlip(K.RandomHorizontalFlip):
+class RandomAntiDiagonalFlip(kornia.augmentation.RandomHorizontalFlip):
     @override
     def compute_transformation(
-        self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any]
-    ) -> Tensor:
-        flip_mat: Tensor = torch.tensor(
-            [[0, 1, 0], [1, 0, 0], [0, 0, 1]], device=input.device, dtype=input.dtype
-        )
-
-        return flip_mat.expand(input.shape[0], 3, 3)
-
-    @override
-    def apply_transform(
         self,
-        input: Tensor,
-        params: dict[str, Tensor],
+        input: torch.Tensor,
+        params: dict[str, torch.Tensor],
         flags: dict[str, Any],
-        transform: Tensor | None = None,
-    ) -> Tensor:
-        return rotate(vflip(input), angle=torch.tensor([90]))
-
-
-# TODO: Test this class.
-class RandomAntiDiagonalFlip(K.RandomHorizontalFlip):
-    @override
-    def compute_transformation(
-        self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any]
-    ) -> Tensor:
+    ) -> torch.Tensor:
         w: int = int(params["forward_input_shape"][-1])
         h: int = int(params["forward_input_shape"][-2])
-        flip_mat: Tensor = torch.tensor(
+        flip_mat: torch.Tensor = torch.tensor(
             [[0, -1, w - 1], [-1, 0, h - 1], [0, 0, 1]],
             device=input.device,
             dtype=input.dtype,
@@ -49,9 +27,39 @@ class RandomAntiDiagonalFlip(K.RandomHorizontalFlip):
     @override
     def apply_transform(
         self,
-        input: Tensor,
-        params: dict[str, Tensor],
+        input: torch.Tensor,
+        params: dict[str, torch.Tensor],
         flags: dict[str, Any],
-        transform: Tensor | None = None,
-    ) -> Tensor:
-        return rotate(hflip(input), angle=torch.tensor([90]))
+        transform: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        return kornia.geometry.transform.rotate(
+            kornia.geometry.transform.hflip(input), angle=torch.Tensor([-90])
+        )
+
+
+# TODO: Test this class.
+class RandomDiagonalFlip(kornia.augmentation.RandomHorizontalFlip):
+    @override
+    def compute_transformation(
+        self,
+        input: torch.Tensor,
+        params: dict[str, torch.Tensor],
+        flags: dict[str, Any],
+    ) -> torch.Tensor:
+        flip_mat: torch.Tensor = torch.tensor(
+            [[0, 1, 0], [1, 0, 0], [0, 0, 1]], device=input.device, dtype=input.dtype
+        )
+
+        return flip_mat.expand(input.shape[0], 3, 3)
+
+    @override
+    def apply_transform(
+        self,
+        input: torch.Tensor,
+        params: dict[str, torch.Tensor],
+        flags: dict[str, Any],
+        transform: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        return kornia.geometry.transform.rotate(
+            kornia.geometry.transform.hflip(input), angle=torch.Tensor([+90])
+        )
