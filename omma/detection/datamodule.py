@@ -244,7 +244,8 @@ class ObjectDetectionDataModule(LightningDataModule):
                     f"If the provided sample has been manually transformed, the user is responsible for applying the corresponding inverse before plotting it.",
                     UserWarning,
                 )
-            sample = transform(sample)
+            else:
+                sample = transform(sample)
 
         if not hasattr(dataset, "plot"):
             warnings.warn(
