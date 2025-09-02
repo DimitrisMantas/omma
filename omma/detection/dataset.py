@@ -231,12 +231,22 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             if 0 <= image_min and 1 < image_max <= 255:
                 image = image.to(dtype=torch.uint8)
             else:
-                warnings.warn(
-                    f"The image data in the provided sample is not in [0, 1] nor [0, 255]."
-                    f" "
-                    f"The sample will not be plotted.",
-                    UserWarning,
-                )
+                # Handle potential numerical precision issues.
+                num_0 = torch.tensor(0).to(image.dtype)
+                num_1 = torch.tensor(1).to(image.dtype)
+                num_2 = torch.tensor(255).to(image.dtype)
+                if torch.isclose(image_min, num_0):
+                    if torch.isclose(image_max, num_1):
+                        image = image.clamp(min=0, max=1)
+                    elif torch.isclose(image_max, num_2):
+                        image = image.clamp(min=0, max=255).to(dtype=torch.uint8)
+                else:
+                    warnings.warn(
+                        f"The image data in the provided sample is not in [0, 1] nor [0, 255]."
+                        f" "
+                        f"The sample will not be plotted.",
+                        UserWarning,
+                    )
                 # TODO: Re-enable this.
                 # return None
 
