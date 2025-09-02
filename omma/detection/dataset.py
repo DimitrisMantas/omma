@@ -251,11 +251,12 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             sharey=True,
             layout="constrained",
         )
+        axes = np.asarray(axes).flatten()
 
         box_key: ObjectDetectionSampleKey
         label_key: ObjectDetectionSampleKey
         for (i, axis), (box_key, label_key) in zip(
-            enumerate(np.asarray(axes).flatten()),
+            enumerate(axes),
             # TODO: Remove the hardcoded dictionary keys.
             [["bbox_xyxy", "label"], ["prediction_bbox_xyxy", "prediction_label"]],
         ):
