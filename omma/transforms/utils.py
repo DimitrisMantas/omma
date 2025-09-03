@@ -1,9 +1,41 @@
+from typing import Any, Final
+
 import kornia.augmentation as K
+import kornia.augmentation.base
+from kornia.augmentation import ImageSequential
+from kornia.augmentation.base import _AugmentationBase
+from kornia.constants import DataKey
+
+IMAGENET_MEAN: Final[tuple[float, float, float]] = (0.485, 0.456, 0.406)
+IMAGENET_STD: Final[tuple[float, float, float]] = (0.229, 0.224, 0.225)
+
+
+class AugmentationSequential(kornia.augmentation.AugmentationSequential):
+    def __init__(
+        self,
+        *args: _AugmentationBase | ImageSequential,
+        same_on_batch: bool | None = None,
+        random_apply: int | bool | tuple[int, int] = False,
+        random_apply_weights: list[float] | None = None,
+        transformation_matrix_mode: str = "silent",
+        extra_args: dict[DataKey, dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            *args,
+            # This is necessary when the input is a 'Tensor' dictionary.
+            data_keys=None,
+            same_on_batch=same_on_batch,
+            keepdim=True,
+            random_apply=random_apply,
+            random_apply_weights=random_apply_weights,
+            transformation_matrix_mode=transformation_matrix_mode,
+            extra_args=extra_args,
+        )
 
 
 def build_inverse_normalization(
     transform: K.AugmentationSequential,
-) -> K.AugmentationSequential:
+) -> AugmentationSequential:
     """Construct a denormalization pipeline from an existing sequential transform.
 
     Args:
@@ -32,9 +64,4 @@ def build_inverse_normalization(
         if isinstance(module, K.Normalize)
     ]
 
-    return K.AugmentationSequential(
-        *list(reversed(normalization)),
-        # This is required when the sample is a Tensor mapping.
-        data_keys=None,
-        keepdim=True,
-    )
+    return AugmentationSequential(*list(reversed(normalization)))

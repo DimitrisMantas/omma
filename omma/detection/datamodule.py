@@ -1,16 +1,13 @@
 import os
 import warnings
-from collections.abc import Iterable
 from os import PathLike
-from typing import ClassVar, Final, Never, cast
+from typing import ClassVar, Never, cast
 
 import kornia.augmentation as K
 import lightning
 import lightning.pytorch.trainer.states
 import matplotlib.figure
 import torch
-from kornia.augmentation import ImageSequential
-from kornia.augmentation.base import _AugmentationBase
 from lightning import LightningDataModule
 from torch.utils.data import DataLoader
 from typing_extensions import override
@@ -24,10 +21,12 @@ from omma.detection.dataset import (
     ObjectDetectionSampleKey,
     TensorDict,
 )
-from omma.transforms.utils import build_inverse_normalization
-
-IMAGENET_MEAN: Final[tuple[float, float, float]] = (0.485, 0.456, 0.406)
-IMAGENET_STD: Final[tuple[float, float, float]] = (0.229, 0.224, 0.225)
+from omma.transforms.utils import (
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    AugmentationSequential,
+    build_inverse_normalization,
+)
 
 
 # TODO: Compare with TorchGeo implementation.
@@ -320,39 +319,38 @@ class ObjectDetectionDataModule(LightningDataModule):
         raise NotImplementedError("Inference is not currently supported.")
 
 
-# TODO: Convert to a class to stop the type checker from complaining?
-def AugmentationSequential(
-    *transforms: _AugmentationBase | ImageSequential,
-) -> K.AugmentationSequential:
-    return K.AugmentationSequential(
-        *transforms,
-        # This is required when the sample is a Tensor mapping.
-        data_keys=None,
-        keepdim=True,
-    )
-
-
-# TODO: Convert to a class to stop the type checker from complaining?
-def MinMaxScaleAndNormalize24BitImage(
-    # ImageNet Statistics
-    mean: float | Iterable[float] = IMAGENET_MEAN,
-    std: float | Iterable[float] = IMAGENET_STD,
-) -> K.AugmentationSequential:
-    return AugmentationSequential(
-        K.Normalize(mean=0, std=255), K.Normalize(mean=mean, std=std)
-    )
-
-
 class CanalLitterDetectionDataModule(ObjectDetectionDataModule):
-    train_transform = MinMaxScaleAndNormalize24BitImage().extend(
-        [
-            # TODO: Add random resizing and cropping augmentations.
-            # https://github.com/roboflow/rf-detr/blob/f6a0ae0f86579b712615f2614cd0ec769e28b084/rfdetr/datasets/coco.py#L99
-            # K.RandomHorizontalFlip(p=0.5)
-        ]
+    # TODO: Somehow persist the transform to a file.
+    train_transform = AugmentationSequential(
+        # Scale to [0, 1].
+        K.Normalize(mean=0, std=255),
+        # Normalize to ImageNet statistics.
+        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        # Most represented objects are symmetric.
+        # These transforms might degrade performance in cases where specific orientations contain common patterns which aid in identification (e.g., logos), but in the real world objects are not generally placed "nicely" on the conveyor belt, so it should really matter.
+        K.RandomHorizontalFlip(),
+        K.RandomVerticalFlip(),
+        # Simulate small changes in camera position (e.g., due to vibrations, etc.).
+        K.RandomRotation(degrees=(-5, 5)),
+        # Simulate small changes in lightning.
+        # TODO: Each parameter has a different range and there is no documentation...
+        # K.ColorJiggle(brightness=0.05, contrast=0.05, saturation=0.05, hue=0.05, p=0.5),
+        # Simulate changes in object size.
+        # This is equivalent to a -10% – 10% zoom.
+        K.RandomResizedCrop(size=(576, 576), scale=(0.9, 1.1), p=0.5),
+        # There are some samples where the frame has been rotated...
+        # K.RandomRotation90(times=(1, 1), p=0.05),
+        # TODO: Should we rescale the images based on their new range?
     )
-    valid_transform = MinMaxScaleAndNormalize24BitImage()
-    test_transform = MinMaxScaleAndNormalize24BitImage()
+    # TODO: Is it worth writing code to avoid this?
+    valid_transform = AugmentationSequential(
+        K.Normalize(mean=0, std=255),
+        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+    )
+    test_transform = AugmentationSequential(
+        K.Normalize(mean=0, std=255),
+        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+    )
 
     train_inverse_transform = build_inverse_normalization(train_transform)
     valid_inverse_transform = build_inverse_normalization(valid_transform)
