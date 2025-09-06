@@ -1,9 +1,93 @@
-[project]
-name = "rfdetr"
-version = "0.1.0"
-description = "Add your description here"
-requires-python = ">=3.11"
-dependencies = [
-    "lightning>=2.5.2",
-    "notebook>=7.4.4",
+# Build Backend
+# https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#declaring-the-build-backend
+[build-system]
+requires = [# Enable support for PEP 639.
+    # https://peps.python.org/pep-0639/
+    "setuptools>=77.0.1",
 ]
+build-backend = "setuptools.build_meta"
+
+# Project Metadata
+# https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#static-vs-dynamic-metadata
+[project]
+name = "omma"
+requires-python = ">=3.10"
+authors = [{ name = "Dimitris Mantas", email = "dimitris.mantas@outlook.com" },
+]
+maintainers = [{ name = "Dimitris Mantas", email = "dimitris.mantas@outlook.com" },
+]
+description = "Omma: End-to-End Computer Vision Tools"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICEN[CS]E*"]
+# TODO: Add instance segmentation once it is supported.
+keywords = ["artificial intelligence", "classification", "computer vision", "deep learning", "detection", "kornia", "lightning", "machine learning", "object detection", "optuna", "pytorch", "pytorch lightning", "segmentation", "smp", "semantic segmentation", "timm", "torch", "torchmetrics", "torchvision"]
+classifiers = ["Development Status :: 1 - Planning",
+    "Environment :: GPU",
+    "Environment :: GPU :: NVIDIA CUDA",
+    "Environment :: Other Environment",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Other Audience",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Natural Language :: English",
+    "Operating System :: Microsoft",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Education",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Typing :: Typed"]
+# todo: add dev deps.
+#    "optional-dependencies"
+dynamic = ["version", "dependencies",
+]
+
+[project.urls]
+source = "https://github.com/DimitrisMantas/Omma"
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+# todo: add dev deps.
+#optional-dependencies = { dev = { file = ["requirements.txt"] } }
+
+# todo: add mypy
+
+# Ruff Configuration
+# https://docs.astral.sh/ruff/settings/
+[tool.ruff]
+extend-include = ["*.ipynb"]
+fix = true
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+extend-select = ["ANN", "D", "I", "RUF", "UP"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.setuptools.package-data]
+torchgeo = ["py.typed"]
+
+[tool.setuptools.packages.find]
+include = ["omma*"]
