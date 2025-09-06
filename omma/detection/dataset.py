@@ -10,20 +10,21 @@ from enum import StrEnum, auto
 from os import PathLike
 from typing import ClassVar, Literal, NotRequired, TypedDict
 
+import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 import PIL.Image
 import PIL.ImageColor
 import pycocotools.coco
 import requests
+import supervision as sv
 import torch
-import torchvision.utils
 import tqdm
 from matplotlib.figure import Figure
 from torch import FloatTensor, LongTensor, Tensor
 from typing_extensions import ReadOnly
 
-from omma.utils import disable_stdout
+from omma.utils import disable_stdout, get_text_color
 
 # TODO: Do not repeat keys.
 ObjectDetectionSampleKey = Literal[
@@ -114,6 +115,12 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         with disable_stdout():
             self.coco = pycocotools.coco.COCO(
                 annotation_file=os.path.join(self.path, self.annotation_filename),
+            )
+
+        if self.class_colors is not None:
+            self.class_palette = sv.ColorPalette.from_hex(self.class_colors)
+            self.text_palette = sv.ColorPalette.from_hex(
+                [get_text_color(color) for color in self.class_palette.colors]
             )
 
     @classmethod
@@ -225,32 +232,33 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
         image_min = image.min()
         image_max = image.max()
-        # ![0, 1]
-        if not (0 <= image_min and image_max <= 1):
-            # [0, 255]
-            if 0 <= image_min and 1 < image_max <= 255:
-                image = image.to(dtype=torch.uint8)
-            else:
-                # Handle potential numerical precision issues.
-                num_0 = torch.tensor(0).to(image.dtype)
-                num_1 = torch.tensor(1).to(image.dtype)
-                num_2 = torch.tensor(255).to(image.dtype)
-                if torch.isclose(image_min, num_0):
-                    if torch.isclose(image_max, num_1):
-                        image = image.clamp(min=0, max=1)
-                    elif torch.isclose(image_max, num_2):
-                        image = image.clamp(min=0, max=255).to(dtype=torch.uint8)
-                else:
-                    warnings.warn(
-                        f"The image data in the provided sample is not in [0, 1] nor [0, 255]."
-                        f" "
-                        f"The sample will not be plotted.",
-                        UserWarning,
-                    )
-                # TODO: Re-enable this.
-                # return None
 
-        axes: plt.Axes | np.ndarray[tuple[Literal[1], Literal[2]], plt.Axes]
+        # Convert the image to [0, 255] and cast to an unsigned 8-bit integer data type to interface with Supervision.
+        # These checks handle potential numerical precision issues.
+        num000 = torch.tensor(0).to(image.dtype)
+        num001 = torch.tensor(1).to(image.dtype)
+        num255 = torch.tensor(255).to(image.dtype)
+        if (image_min >= 0 or torch.isclose(image_min, num000)) and (
+            image_max <= 1 or torch.isclose(image_max, num001)
+        ):
+            # [0, 1]
+            image = image.clamp(min=0, max=1) * 255
+        elif (image_min >= 0 or torch.isclose(image_min, num000)) and (
+            image_max <= 255 or torch.isclose(image_max, num255)
+        ):
+            # [0, 255]
+            image = image.clamp(min=0, max=255)
+        else:
+            warnings.warn(
+                f"The image data in the provided sample is not in [0, 1] nor [0, 255] ([{image_min:.2f}, {image_max:.2f}])."
+                f" "
+                f"The sample will not be plotted.",
+                UserWarning,
+            )
+            return None
+        image = image.to(dtype=torch.uint8)
+
+        axes: np.ndarray[tuple[Literal[1, 2]], plt.Axes]
         figure, axes = plt.subplots(
             # TODO: Remove the hardcoded dictionary keys.
             ncols=1
@@ -280,15 +288,43 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
                     for label, score in zip(labels, sample["prediction_score"])
                 ]
 
-            imdata = torchvision.utils.draw_bounding_boxes(
-                image,
-                boxes=sample[box_key].detach().clone().cpu(),
-                # TODO: Refactor the double loop over the sample.
-                labels=labels,
-                colors=[self.class_colors[label] for label in sample[label_key]],
-            )
-            imdata = imdata.numpy()
+            imdata = image.numpy()
+            # C x W x H -> W x H x C
             imdata = np.moveaxis(imdata, source=0, destination=-1)
+            # RGB -> BGR
+            # Supervision uses OpenCV under the hood, which expects BGR images.
+            imdata = cv2.cvtColor(imdata, cv2.COLOR_RGB2BGR)
+
+            # TODO: Reuse these objects if the image size hasn't changed.
+            bbox_annotator = sv.BoxAnnotator(
+                # This attribute is conditionally created but must exist at this point of execution.
+                color=self.class_palette,
+                thickness=sv.calculate_optimal_line_thickness(
+                    resolution_wh=(image.shape[-1], image.shape[-2])
+                ),
+            )
+            label_annotator = sv.LabelAnnotator(
+                color=self.class_palette,
+                text_color=self.text_palette,
+                text_scale=sv.calculate_optimal_text_scale(
+                    resolution_wh=(image.shape[-1], image.shape[-2])
+                ),
+                smart_position=True,
+            )
+
+            # Do not include the class scores to save time on data conversions.
+            detections = sv.Detections(
+                xyxy=sample[box_key].detach().clone().cpu().numpy(),
+                class_id=sample[label_key].detach().clone().cpu().numpy(),
+            )
+
+            imdata = bbox_annotator.annotate(imdata, detections=detections)
+            imdata = label_annotator.annotate(
+                imdata, detections=detections, labels=labels
+            )
+
+            # BGR -> RGB
+            imdata = cv2.cvtColor(imdata, cv2.COLOR_BGR2RGB)
 
             axis.imshow(imdata)
 
