@@ -2,18 +2,15 @@ import warnings
 from typing import Any
 
 import lightning
+import lightning.pytorch.loggers
 import matplotlib.pyplot as plt
 import torch
-from lightning import LightningModule, Trainer
-from lightning.pytorch.loggers import TensorBoardLogger
-from lightning.pytorch.utilities.types import STEP_OUTPUT
 from typing_extensions import override
 
-from omma.detection.datamodule import (
-    append_torchvision_model_outputs_to_batch,
-    object_detection_unbind_fn,
-)
+from omma.detection.api import BatchPredT, BatchT, ObjectDetectionDataKeys
+from omma.detection.datamodule import object_detection_unbind_fn
 from omma.detection.dataset import DatasetSplit
+from omma.detection.models.builder import append_torchvision_model_outputs_to_batch
 
 
 def create_metric_group(title: str, separator: str = "/") -> str:
@@ -58,12 +55,10 @@ class TrainingBatchVariabilityChecker(lightning.pytorch.callbacks.Callback):
     @override
     def on_train_batch_end(
         self,
-        trainer: Trainer,
-        lightning_module: LightningModule,
-        # TODO: What is the output value in our case?
-        outputs: STEP_OUTPUT,
-        # TODO: Should we narrow down the batch type?
-        batch: Any,
+        trainer: lightning.Trainer,
+        lightning_module: lightning.LightningModule,
+        outputs: torch.Tensor,
+        batch: BatchT,
         batch_index: int,
         dataloader_index: int = 0,
     ) -> None:
@@ -107,12 +102,10 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
 
     def plot_sample(
         self,
-        trainer: Trainer,
-        lightning_module: LightningModule,
-        # TODO: What is the output value in our case?
-        outputs: STEP_OUTPUT,
-        # TODO: Should we narrow down the batch type?
-        batch: Any,
+        trainer: lightning.Trainer,
+        task: lightning.LightningModule,
+        outputs: BatchPredT,
+        batch: BatchT,
         batch_index: int,
         dataloader_index: int,
         stage: DatasetSplit,
@@ -138,12 +131,12 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
             return None
 
         # Find TensorBoard.
-        if not isinstance(logger, TensorBoardLogger):
+        if not isinstance(logger, lightning.pytorch.loggers.TensorBoardLogger):
             for l in trainer.loggers:
-                if isinstance(l, TensorBoardLogger):
+                if isinstance(l, lightning.pytorch.loggers.TensorBoardLogger):
                     logger = l
                     break
-            if not isinstance(logger, TensorBoardLogger):
+            if not isinstance(logger, lightning.pytorch.loggers.TensorBoardLogger):
                 warnings.warn(
                     f"The Trainer is not associated with a TensorBoardLogger."
                     f" "
@@ -201,12 +194,10 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
     @override
     def on_validation_batch_end(
         self,
-        trainer: Trainer,
-        lightning_module: LightningModule,
-        # TODO: What is the output value in our case?
-        outputs: STEP_OUTPUT,
-        # TODO: Should we narrow down the batch type?
-        batch: Any,
+        trainer: lightning.Trainer,
+        task: lightning.LightningModule,
+        outputs: BatchPredT,
+        batch: BatchT,
         batch_index: int,
         dataloader_index: int = 0,
     ) -> None:
@@ -216,7 +207,7 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
 
         self.plot_sample(
             trainer,
-            lightning_module,
+            task,
             outputs,
             batch,
             batch_index,
@@ -227,18 +218,16 @@ class TensorBoardPlotter(lightning.pytorch.callbacks.Callback):
     @override
     def on_test_batch_end(
         self,
-        trainer: Trainer,
-        lightning_module: LightningModule,
-        # TODO: What is the output value in our case?
-        outputs: STEP_OUTPUT,
-        # TODO: Should we narrow down the batch type?
-        batch: Any,
+        trainer: lightning.Trainer,
+        task: lightning.LightningModule,
+        outputs: BatchPredT,
+        batch: BatchT,
         batch_index: int,
         dataloader_index: int = 0,
     ) -> None:
         self.plot_sample(
             trainer,
-            lightning_module,
+            task,
             outputs,
             batch,
             batch_index,

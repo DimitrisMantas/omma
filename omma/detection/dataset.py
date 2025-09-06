@@ -7,10 +7,10 @@ import zipfile
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from enum import StrEnum, auto
-from os import PathLike
-from typing import ClassVar, Literal, NotRequired, TypedDict
+from typing import ClassVar, Final, Literal
 
 import cv2
+import matplotlib.figure
 import matplotlib.pyplot as plt
 import numpy as np
 import PIL.Image
@@ -20,24 +20,11 @@ import requests
 import supervision as sv
 import torch
 import tqdm
-from matplotlib.figure import Figure
-from torch import FloatTensor, LongTensor, Tensor
-from typing_extensions import ReadOnly
 
+from omma.detection.api import ObjectDetectionDataKeys, ObjectDetectionTargetT, SampleT
 from omma.utils import disable_stdout, get_text_color
 
-# TODO: Do not repeat keys.
-ObjectDetectionSampleKey = Literal[
-    "image",
-    "bbox_xyxy",
-    "label",
-    "prediction_bbox_xyxy",
-    "prediction_label",
-    "prediction_score",
-]
-
-TensorDict = dict[str, Tensor]
-TensorDictDataset = torch.utils.data.Dataset[TensorDict]
+TensorDict = dict[str, torch.Tensor]
 
 
 class DatasetSplit(StrEnum):
@@ -46,35 +33,9 @@ class DatasetSplit(StrEnum):
     TEST = auto()
 
 
-# The required sample keys correspond to Kornia DataKey entries.
-# DataKey.BBOX is NOT in XYXY NOR XYWH format!
-class ObjectDetectionSample(TypedDict):
-    image: ReadOnly[Tensor]
-    bbox_xyxy: ReadOnly[FloatTensor]
-    label: ReadOnly[LongTensor]
-    # TODO: Subclass these to an 'ObjectDetectionModelOutput'?
-    prediction_bbox_xyxy: NotRequired[ReadOnly[FloatTensor]]
-    prediction_label: NotRequired[ReadOnly[LongTensor]]
-    prediction_score: NotRequired[list[FloatTensor]]
+class ObjectDetectionDataset(torch.utils.data.Dataset[TensorDict], ABC):
+    SPLIT: Final[DatasetSplit] = DatasetSplit
 
-
-# TODO: Do not repeat keys.
-class ObjectDetectionBatch(TypedDict):
-    image: ReadOnly[Tensor]
-    bbox_xyxy: ReadOnly[list[FloatTensor]]
-    label: ReadOnly[list[LongTensor]]
-    prediction_bbox_xyxy: NotRequired[list[FloatTensor]]
-    prediction_label: NotRequired[list[LongTensor]]
-    prediction_score: NotRequired[list[FloatTensor]]
-
-
-# TODO: Automatically unpack the target fields.
-class ObjectDetectionTarget(TypedDict):
-    bbox_xyxy: ReadOnly[FloatTensor]
-    label: ReadOnly[LongTensor]
-
-
-class ObjectDetectionDataset(TensorDictDataset, ABC):
     @property
     @abstractmethod
     def annotation_filename(self) -> str: ...
@@ -87,25 +48,11 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
     def __init__(
         self,
-        root: str | PathLike[str],
+        root: str | os.PathLike[str],
         split: DatasetSplit,
         cache: bool = False,
         debug: bool = False,
     ) -> None:
-        """
-
-        Args:
-            root:
-                The
-            split:
-            cache:
-                Cache the results of 'self.__getitem__()'.
-                Set to any positive integer to specify a particular cache size, 'True' for an unlimited cache size, or  'False' to disable sample caching.
-            debug:
-                Add debug information to samples drawn using 'self.__getitem__()'.
-                When set to 'True', each sample will contain an additional 'index' and 'imname' keys, specifying its integer index and corresponding image filename, respectively.
-                To enable CUDA serialization, the filename is represented by an integer array containing the Unicode representation of its individual characters.
-        """
         self.root = root
         self.split = split
         self.debug = debug
@@ -114,9 +61,10 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         # Force silent dataset initialization.
         with disable_stdout():
             self.coco = pycocotools.coco.COCO(
-                annotation_file=os.path.join(self.path, self.annotation_filename),
+                annotation_file=os.path.join(self.path, self.annotation_filename)
             )
 
+        # TODO: Check whether plotting is enabled now and use a flag to lazily warn the user only once.
         if self.class_colors is not None:
             self.class_palette = sv.ColorPalette.from_hex(self.class_colors)
             self.text_palette = sv.ColorPalette.from_hex(
@@ -126,7 +74,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
     @classmethod
     def download(
         cls,
-        root: str | PathLike[str],
+        root: str | os.PathLike[str],
         overwrite: bool = False,
         checksum: bool = False,
     ) -> None:
@@ -197,11 +145,13 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         with zipfile.ZipFile(filepath, mode="r") as f:
             f.extractall(root)
 
-    def __getitem__(self, index: int) -> ObjectDetectionSample:
+    def __getitem__(self, index: int) -> SampleT:
         fpath, image = self._load_image(index)
 
-        sample = ObjectDetectionSample(image=image, **self._load_target(index))
+        sample = SampleT(image=image, **self._load_target(index))
         if self.debug:
+            # TODO: Add debug info support to 'SampleT'.
+            # TODO: Replace 'SampleT' with a task-independent equivalent.
             sample["index"] = index
             sample["fpath"] = fpath
 
@@ -219,7 +169,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         )
 
     @torch.inference_mode()
-    def plot(self, sample: ObjectDetectionSample) -> Figure | None:
+    def plot(self, sample: SampleT) -> matplotlib.figure.Figure | None:
         if self.class_names is None or self.class_colors is None:
             warnings.warn(
                 "The 'class_names' and 'class_colors' class variables must be implemented for the 'plot()' method to be available.",
@@ -228,7 +178,9 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             return None
 
         # (B) x C x W x H -> C x W x H
-        image = sample["image"].detach().clone().cpu().squeeze(dim=0)
+        image = (
+            sample[ObjectDetectionDataKeys.IMAGE].detach().clone().cpu().squeeze(dim=0)
+        )
 
         image_min = image.min()
         image_max = image.max()
@@ -260,10 +212,17 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
         axes: np.ndarray[tuple[Literal[1, 2]], plt.Axes]
         figure, axes = plt.subplots(
-            # TODO: Remove the hardcoded dictionary keys.
             ncols=1
             # There are no model outputs in the sample.
-            if not ("prediction_bbox_xyxy" in sample and "prediction_label" in sample)
+            if not all(
+                k in sample
+                for k in [
+                    # TODO: Add these to 'ObjectDetectionDataKeys'.
+                    ObjectDetectionDataKeys.PREDICTION_BBOX_XYXY,
+                    ObjectDetectionDataKeys.PREDICTION_LABEL,
+                    ObjectDetectionDataKeys.PREDICTION_SCORE,
+                ]
+            )
             else 2,
             sharex=True,
             sharey=True,
@@ -271,12 +230,15 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
         )
         axes = np.asarray(axes).flatten()
 
-        box_key: ObjectDetectionSampleKey
-        label_key: ObjectDetectionSampleKey
-        for (i, axis), (box_key, label_key) in zip(
+        for (i, axis), (bbox_key, label_key) in zip(
             enumerate(axes),
-            # TODO: Remove the hardcoded dictionary keys.
-            [["bbox_xyxy", "label"], ["prediction_bbox_xyxy", "prediction_label"]],
+            [
+                [ObjectDetectionDataKeys.BBOX_XYXY, ObjectDetectionDataKeys.LABEL],
+                [
+                    ObjectDetectionDataKeys.PREDICTION_BBOX_XYXY,
+                    ObjectDetectionDataKeys.PREDICTION_LABEL,
+                ],
+            ],
         ):
             axis: plt.Axes
 
@@ -284,8 +246,9 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             if i == 1:
                 labels = [
                     f"{label} ({score:.2f})"
-                    # TODO: Remove the hardcoded dictionary keys.
-                    for label, score in zip(labels, sample["prediction_score"])
+                    for label, score in zip(
+                        labels, sample[ObjectDetectionDataKeys.PREDICTION_SCORE]
+                    )
                 ]
 
             imdata = image.numpy()
@@ -314,7 +277,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
             # Do not include the class scores to save time on data conversions.
             detections = sv.Detections(
-                xyxy=sample[box_key].detach().clone().cpu().numpy(),
+                xyxy=sample[bbox_key].detach().clone().cpu().numpy(),
                 class_id=sample[label_key].detach().clone().cpu().numpy(),
             )
 
@@ -362,7 +325,7 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
         return match
 
-    def _load_image(self, index: int) -> tuple[str, Tensor]:
+    def _load_image(self, index: int) -> tuple[str, torch.Tensor]:
         path = os.path.join(
             self.path, self.coco.loadImgs(self.coco.getImgIds(index))[0]["file_name"]
         )
@@ -377,17 +340,13 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
             # Force writable tensor.
             return path, torch.tensor(image).float()
 
-    def _load_target(self, index: int) -> ObjectDetectionTarget:
+    # TODO: Add a special target dictionary in the API?
+    def _load_target(self, index: int) -> ObjectDetectionTargetT:
         annotations = self.coco.loadAnns(self.coco.getAnnIds(index))
 
         if not annotations:
-            return ObjectDetectionTarget(
-                bbox_xyxy=torch.zeros([0, 4]).float(),
-                label=torch.zeros(
-                    [
-                        0,
-                    ]
-                ).long(),
+            return ObjectDetectionTargetT(
+                bbox_xyxy=torch.zeros([0, 4]).float(), label=torch.zeros([0]).long()
             )
 
         boxes = []
@@ -403,8 +362,8 @@ class ObjectDetectionDataset(TensorDictDataset, ABC):
 
             labels.append(annotation["category_id"])
 
-        return ObjectDetectionTarget(
-            bbox_xyxy=FloatTensor(boxes), label=LongTensor(labels)
+        return ObjectDetectionTargetT(
+            bbox_xyxy=torch.tensor(boxes).float(), label=torch.tensor(labels).long()
         )
 
 
@@ -442,54 +401,3 @@ class CanalLitterDetectionDataset(ObjectDetectionDataset):
 
     url = "https://universe.roboflow.com/ds/AlC0AzokXW?key=JsVipTRD8i"
     md5 = "4d3241c2fc08cf8091eb7e5c5e691478"
-
-    # @cache
-    # @override
-    # def __getitem__(self, index: int) -> ObjectDetectionSample:
-    #     return super().__getitem__(index)
-
-
-if __name__ == "__main__":
-    import lightning
-    import lightning.pytorch.trainer.states
-
-    from omma.detection.datamodule import (
-        CanalLitterDetectionDataModule,
-        append_torchvision_model_outputs_to_batch,
-        object_detection_unbind_fn,
-    )
-    from omma.detection.task import ObjectDetectionTask, configure_environment
-
-    configure_environment()
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    datamodule = CanalLitterDetectionDataModule(
-        root=r"C:\Users\Dimit\PycharmProjects\rfdetr\temp\data\DSAIE-PROJECT-PLASTIC-1",
-    )
-    datamodule.prepare_data()
-    datamodule.setup(stage=lightning.pytorch.trainer.states.TrainerFn.TESTING)
-
-    model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(
-        weights=torchvision.models.detection.FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT,
-    )
-
-    task: ObjectDetectionTask = ObjectDetectionTask.load_from_checkpoint(
-        r"C:\Users\Dimit\PycharmProjects\rfdetr\detection\tests\lightning_logs\version_0\checkpoints\epoch=9-step=2750.ckpt",
-        map_location=device,
-        model=model,
-    )
-    task.freeze()
-
-    for i, batch in enumerate(datamodule.test_dataloader()):
-        if i > 0:
-            break
-        batch = datamodule.test_transform(batch)
-
-        with torch.inference_mode():
-            images = batch["image"].to(device)
-            outputs = task(images)
-
-            append_torchvision_model_outputs_to_batch(batch, outputs)
-
-        datamodule.plot(object_detection_unbind_fn(batch)[0]).show()

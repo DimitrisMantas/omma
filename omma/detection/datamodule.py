@@ -1,24 +1,19 @@
 import os
 import warnings
-from os import PathLike
-from typing import ClassVar, Never, cast
+from typing import ClassVar, Never
 
-import kornia.augmentation as K
+import kornia.augmentation
 import lightning
 import lightning.pytorch.trainer.states
 import matplotlib.figure
 import torch
-from lightning import LightningDataModule
-from torch.utils.data import DataLoader
 from typing_extensions import override
 
+from omma.detection.api import BatchT, ObjectDetectionDataKeys, SampleT
 from omma.detection.dataset import (
     CanalLitterDetectionDataset,
     DatasetSplit,
-    ObjectDetectionBatch,
     ObjectDetectionDataset,
-    ObjectDetectionSample,
-    ObjectDetectionSampleKey,
     TensorDict,
 )
 from omma.transforms.utils import (
@@ -30,39 +25,34 @@ from omma.transforms.utils import (
 
 
 # TODO: Compare with TorchGeo implementation.
-def object_detection_collate_fn(
-    samples: list[ObjectDetectionSample],
-) -> ObjectDetectionBatch:
-    target_keys = [k for k in samples[0].keys() if k != "image"]
-    target_keys = cast(list[ObjectDetectionSampleKey], target_keys)
+def object_detection_collate_fn(samples: list[SampleT]) -> BatchT:
+    target_keys = [k for k in samples[0].keys() if k != ObjectDetectionDataKeys.IMAGE]
 
     targets = {}
     for k in target_keys:
         # Process only the keys which appear in every sample.
-        # TODO: The TorchGeo implementation also handles cases where there are no labels.
-        if all(k in sample for sample in samples):
+        if all([k in sample for sample in samples]):
             targets[k] = [sample[k] for sample in samples]
 
-    return ObjectDetectionBatch(
-        image=torch.stack([sample["image"] for sample in samples]),
+    return BatchT(
+        image=torch.stack(
+            [sample[ObjectDetectionDataKeys.IMAGE] for sample in samples]
+        ),
         **targets,
     )
 
 
 # TODO: Compare with TorchGeo implementation.
-def object_detection_unbind_fn(
-    batch: ObjectDetectionBatch,
-) -> list[ObjectDetectionSample]:
-    images = batch["image"]
-    # TODO: Rename this variable once the OCD goes away...
+def object_detection_unbind_fn(batch: BatchT) -> list[SampleT]:
+    images = batch[ObjectDetectionDataKeys.IMAGE]
+    # TODO: OCD
     batchs = images.shape[0]
 
-    target_keys = [k for k in batch.keys() if k != "image"]
-    target_keys = cast(list[ObjectDetectionSampleKey], target_keys)
+    target_keys = [k for k in batch.keys() if k != ObjectDetectionDataKeys.IMAGE]
 
     samples = []
     for i in range(batchs):
-        sample = ObjectDetectionSample(
+        sample = SampleT(
             image=images[i],
             **{
                 k: batch[k][i]
@@ -76,29 +66,25 @@ def object_detection_unbind_fn(
     return samples
 
 
-# TODO: Review this function.
-def append_torchvision_model_outputs_to_batch(
-    batch: ObjectDetectionBatch, outputs
-) -> None:
-    # TODO: Refactor this into a single loop.
-    batch["prediction_bbox_xyxy"] = [output["boxes"] for output in outputs]
-    batch["prediction_label"] = [output["labels"] for output in outputs]
-    batch["prediction_score"] = [output["scores"] for output in outputs]
+class ObjectDetectionDataModule(lightning.LightningDataModule):
+    train_transform: ClassVar[kornia.augmentation.AugmentationSequential | None] = None
+    valid_transform: ClassVar[kornia.augmentation.AugmentationSequential | None] = None
+    test_transform: ClassVar[kornia.augmentation.AugmentationSequential | None] = None
 
-
-class ObjectDetectionDataModule(LightningDataModule):
-    train_transform: ClassVar[K.AugmentationSequential | None] = None
-    valid_transform: ClassVar[K.AugmentationSequential | None] = None
-    test_transform: ClassVar[K.AugmentationSequential | None] = None
-
-    train_inverse_transform: ClassVar[K.AugmentationSequential | None] = None
-    valid_inverse_transform: ClassVar[K.AugmentationSequential | None] = None
-    test_inverse_transform: ClassVar[K.AugmentationSequential | None] = None
+    train_inverse_transform: ClassVar[
+        kornia.augmentation.AugmentationSequential | None
+    ] = None
+    valid_inverse_transform: ClassVar[
+        kornia.augmentation.AugmentationSequential | None
+    ] = None
+    test_inverse_transform: ClassVar[
+        kornia.augmentation.AugmentationSequential | None
+    ] = None
 
     def __init__(
         self,
         dataset_cls: type[ObjectDetectionDataset],
-        root: str | PathLike[str],
+        root: str | os.PathLike[str],
         debug: bool = False,
         download: bool = False,
         overwrite: bool = False,
@@ -133,9 +119,7 @@ class ObjectDetectionDataModule(LightningDataModule):
     def prepare_data(self) -> None:
         if self.download:
             self.dataset_cls.download(
-                self.root,
-                overwrite=self.overwrite,
-                checksum=self.checksum,
+                self.root, overwrite=self.overwrite, checksum=self.checksum
             )
 
     @override
@@ -190,24 +174,22 @@ class ObjectDetectionDataModule(LightningDataModule):
         return batch
 
     @override
-    def train_dataloader(self) -> DataLoader[TensorDict]:
+    def train_dataloader(self) -> torch.utils.data.DataLoader[TensorDict]:
         return self._build_dataloader(DatasetSplit.TRAIN)
 
     @override
-    def val_dataloader(self) -> DataLoader[TensorDict]:
+    def val_dataloader(self) -> torch.utils.data.DataLoader[TensorDict]:
         return self._build_dataloader(DatasetSplit.VALID)
 
     @override
-    def test_dataloader(self) -> DataLoader[TensorDict]:
+    def test_dataloader(self) -> torch.utils.data.DataLoader[TensorDict]:
         return self._build_dataloader(DatasetSplit.TEST)
 
     @override
-    def predict_dataloader(
-        self,
-    ) -> Never:
+    def predict_dataloader(self) -> Never:
         self._raise_on_inference()
 
-    def plot(self, sample: ObjectDetectionSample) -> matplotlib.figure.Figure | None:
+    def plot(self, sample: SampleT) -> matplotlib.figure.Figure | None:
         dataset: ObjectDetectionDataset | None = None
         for split in DatasetSplit:
             dataset, transform = (
@@ -228,10 +210,11 @@ class ObjectDetectionDataModule(LightningDataModule):
 
         # This can happen if the dataset is split using PyTorch utilities.
         if isinstance(dataset, torch.utils.data.Subset):
+            # TODO: Promote to 'ObjectDetectionDataset'.
             dataset = dataset.dataset
 
         if transform is not None:
-            #  TODO: We basically do this because the transforms are applied after the batch has been transferred to the correct device, but this hook is called by the Trainer. Hence, when the DataModule is not associated with a Trainer, no forward transforms are applied automatically. Maybe transform on another hook if there is no Trainer?
+            #  TODO: This warning is printed because the transforms are applied after the batch has been transferred to the correct device, but the corresponding hook is called by the 'Trainer'. Hence, when the 'DataModule' is not associated with a 'Trainer', no forward transforms are applied automatically. Maybe transform on another hook if there is no 'Trainer'?
             if self.trainer is None:
                 warnings.warn(
                     "The DataModule is not associated with a Trainer."
@@ -257,7 +240,9 @@ class ObjectDetectionDataModule(LightningDataModule):
 
         return dataset.plot(sample)
 
-    def _build_dataloader(self, split: DatasetSplit) -> DataLoader[TensorDict]:
+    def _build_dataloader(
+        self, split: DatasetSplit
+    ) -> torch.utils.data.DataLoader[TensorDict]:
         dataset = getattr(self, f"{split}_dataset")
 
         if dataset is None:
@@ -265,7 +250,7 @@ class ObjectDetectionDataModule(LightningDataModule):
                 f"The associated { {k: v for k, v in zip(DatasetSplit, ['training', 'validation', 'test'])}[split] } dataset has not been initialized."
             )
 
-        return DataLoader(
+        return torch.utils.data.DataLoader(
             dataset,
             batch_size=self.batch_size,
             shuffle=split == DatasetSplit.TRAIN,
@@ -320,41 +305,41 @@ class ObjectDetectionDataModule(LightningDataModule):
 
 
 class CanalLitterDetectionDataModule(ObjectDetectionDataModule):
-    # TODO: Somehow persist the transform to a file.
+    # TODO: Somehow persist the transforms to a file.
     train_transform = AugmentationSequential(
         # Scale to [0, 1].
-        K.Normalize(mean=0, std=255),
+        kornia.augmentation.Normalize(mean=0, std=255),
         # Normalize to ImageNet statistics.
-        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        kornia.augmentation.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
         # Most represented objects are symmetric.
         # These transforms might degrade performance in cases where specific orientations contain common patterns which aid in identification (e.g., logos), but in the real world objects are not generally placed "nicely" on the conveyor belt, so it should really matter.
-        K.RandomHorizontalFlip(),
-        K.RandomVerticalFlip(),
+        kornia.augmentation.RandomHorizontalFlip(),
+        kornia.augmentation.RandomVerticalFlip(),
         # Simulate small changes in camera position (e.g., due to vibrations, etc.).
-        K.RandomRotation(degrees=(-5, 5)),
+        kornia.augmentation.RandomRotation(degrees=(-5, 5)),
         # Simulate small changes in lightning.
         # TODO: Each parameter has a different range and there is no documentation...
         # K.ColorJiggle(brightness=0.05, contrast=0.05, saturation=0.05, hue=0.05, p=0.5),
         # Simulate changes in object size.
         # This is equivalent to a -10% – 10% zoom.
-        K.RandomResizedCrop(size=(576, 576), scale=(0.9, 1.1), p=0.5),
+        kornia.augmentation.RandomResizedCrop(size=(576, 576), scale=(0.9, 1.1), p=0.5),
         # There are some samples where the frame has been rotated...
         # K.RandomRotation90(times=(1, 1), p=0.05),
-        # TODO: Should we rescale the images based on their new range?
+        # TODO: Should the images be rescaled based on their new range?
     )
     # TODO: Is it worth writing code to avoid this?
     valid_transform = AugmentationSequential(
-        K.Normalize(mean=0, std=255),
-        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        kornia.augmentation.Normalize(mean=0, std=255),
+        kornia.augmentation.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
     )
     test_transform = AugmentationSequential(
-        K.Normalize(mean=0, std=255),
-        K.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        kornia.augmentation.Normalize(mean=0, std=255),
+        kornia.augmentation.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
     )
 
     train_inverse_transform = build_inverse_normalization(train_transform)
     valid_inverse_transform = build_inverse_normalization(valid_transform)
     test_inverse_transform = build_inverse_normalization(test_transform)
 
-    def __init__(self, root: str | PathLike[str], **kwargs) -> None:
+    def __init__(self, root: str | os.PathLike[str], **kwargs) -> None:
         super().__init__(CanalLitterDetectionDataset, root=root, **kwargs)

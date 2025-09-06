@@ -1,5 +1,4 @@
 import os
-from enum import StrEnum, auto
 from typing import Any, Literal
 
 import lightning
@@ -15,31 +14,18 @@ from torch.optim.lr_scheduler import LRScheduler
 from torchmetrics import MetricCollection
 from typing_extensions import override
 
+from omma.detection.api import BatchPredT, BatchT, ObjectDetectionDataKeys
 from omma.detection.datamodule import CanalLitterDetectionDataModule
-from omma.detection.dataset import DatasetSplit, ObjectDetectionBatch, TensorDict
+from omma.detection.dataset import DatasetSplit, TensorDict
+from omma.detection.models.builder import (
+    ObjectDetectionModel,
+    prepare_targets_for_torchvision_model,
+)
 from omma.training.callbacks import (
+    BatchRandomnessMonitor,
     TensorBoardPlotter,
     create_metric_group,
 )
-
-
-def prepare_targets_for_torchvision_model(
-    batch: ObjectDetectionBatch,
-) -> list[TensorDict]:
-    batch_size = batch["image"].shape[0]
-    return [
-        dict(boxes=batch["bbox_xyxy"][i], labels=batch["label"][i])
-        for i in range(batch_size)
-    ]
-
-
-class TorchVisionObjectDetectionModel(StrEnum):
-    FASTER_RCNN = auto()
-    FCOS = auto()
-    RETINA_NET = auto()
-    # TODO: Torchgeo doesnt support ssd and ssd lite
-    SSD = auto()
-    SSD_LITE = auto()
 
 
 class ObjectDetectionTask(LightningModule):
@@ -218,10 +204,10 @@ class ObjectDetectionTask(LightningModule):
 
     @override
     def training_step(
-        self, batch: ObjectDetectionBatch, batch_index: int, dataloader_index: int = 0
+        self, batch: BatchT, batch_index: int, dataloader_index: int = 0
     ) -> Tensor:
         # TODO: Refactor batch unpacking into a separate method to use at each step?
-        images = batch["image"]
+        images = batch[ObjectDetectionDataKeys.IMAGE]
         targets = prepare_targets_for_torchvision_model(batch)
 
         # TODO: Refactor stepwise loss logging into separate methods?
@@ -247,10 +233,8 @@ class ObjectDetectionTask(LightningModule):
 
         return total_loss
 
-    def inference_step(
-        self, batch: ObjectDetectionBatch, stage: DatasetSplit
-    ) -> dict[str, list[FloatTensor | LongTensor]]:
-        images = batch["image"]
+    def inference_step(self, batch: BatchT, stage: DatasetSplit) -> BatchPredT:
+        images = batch[ObjectDetectionDataKeys.IMAGE]
         targets = prepare_targets_for_torchvision_model(batch)
 
         outputs: dict[str, list[FloatTensor | LongTensor]]
@@ -263,13 +247,13 @@ class ObjectDetectionTask(LightningModule):
 
     @override
     def validation_step(
-        self, batch: ObjectDetectionBatch, batch_index: int, dataloader_index: int = 0
+        self, batch: BatchT, batch_index: int, dataloader_index: int = 0
     ) -> dict[str, list[FloatTensor | LongTensor]]:
         return self.inference_step(batch, stage=DatasetSplit.VALID)
 
     @override
     def test_step(
-        self, batch: ObjectDetectionBatch, batch_index: int, dataloader_index: int = 0
+        self, batch: BatchT, batch_index: int, dataloader_index: int = 0
     ) -> dict[str, list[FloatTensor | LongTensor]]:
         return self.inference_step(batch, stage=DatasetSplit.TEST)
 
