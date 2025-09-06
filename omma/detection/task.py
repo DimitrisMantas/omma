@@ -334,48 +334,55 @@ def infer():
 
 # We can't use BF/FP16 true-precision training directly because Kornia supports only FP16/32/64 and Matplotlib only FP32/64.
 if __name__ == "__main__":
-    for version in ["16-mixed", "bf16-mixed"]:
-        configure_environment()
+    configure_environment()
 
-        NUM_EPOCHS = 100
+    NUM_EPOCHS = 100
 
-        dm = CanalLitterDetectionDataModule(
-            batch_size=2,
-            pin_memory=True,
-            drop_last=True,
-            persistent_workers=True,
-        )
+    dm = CanalLitterDetectionDataModule(
+        root=r"C:\Users\Dimit\PycharmProjects\omma\temp\data\DSAIE PROJECT PLASTIC.v5i.coco",
+        # debug=True,
+        batch_size=2,
+        pin_memory=True,
+        drop_last=True,
+        persistent_workers=True,
+    )
 
-        model = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(
-            # Pretrained weights are not supported when transfer learning.
-            # weights=torchvision.models.detection.FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT,
-            num_classes=len(dm.dataset_cls.class_names),
-        )
+    model = ObjectDetectionModel(
+        ObjectDetectionModel.MODELS.FASTER_RCNN,
+        backb_name="resnet50",
+        num_classes=len(dm.dataset_cls.class_names),
+        model_weights=torchvision.models.detection.FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT,
+        backb_train_depth=0,
+        # model_box_roi_dropout=0.5,
+    )
 
-        task = ObjectDetectionTask(model, lr_scheduler_config=dict(T_max=NUM_EPOCHS))
+    task = ObjectDetectionTask(model, lr_scheduler_config=dict(T_max=NUM_EPOCHS))
 
-        train(
-            task,
-            datamodule=dm,
-            test=False,
-            precision=version,
-            logger=lightning.pytorch.loggers.TensorBoardLogger(
-                save_dir="./tests", name="logs"
-            ),
-            callbacks=[
-                lightning.pytorch.callbacks.LearningRateMonitor(),
-                # lightning.pytorch.callbacks.ModelCheckpoint(
-                #     monitor=task.train_monitor_name,
-                #     mode=task.train_monitor_mode,
-                #     save_last=True,
-                # ),
-                # TODO: I don't have to explicitly provide a ModelSummary.
-                lightning.pytorch.callbacks.RichModelSummary(),
-                lightning.pytorch.callbacks.RichProgressBar(),
-                TensorBoardPlotter(),
-                # TrainingBatchVariabilityChecker(),
-            ],
-            # TODO: Check how this is transferred to the scheduler if it is not set.
-            max_epochs=NUM_EPOCHS,
-            benchmark=True,
-        )
+    train(
+        task,
+        datamodule=dm,
+        test=False,
+        precision="bf16-mixed",
+        logger=lightning.pytorch.loggers.TensorBoardLogger(
+            save_dir="./tests",
+            name="logs",
+            version="model_mods_576_light_augmentations_api",
+        ),
+        callbacks=[
+            lightning.pytorch.callbacks.LearningRateMonitor(),
+            # TODO: Fix this.
+            # lightning.pytorch.callbacks.ModelCheckpoint(
+            #     monitor=task.train_monitor_name,
+            #     mode=task.train_monitor_mode,
+            #     save_last=True,
+            # ),
+            # TODO: I don't have to explicitly provide a ModelSummary.
+            lightning.pytorch.callbacks.RichModelSummary(),
+            lightning.pytorch.callbacks.RichProgressBar(),
+            TensorBoardPlotter(),
+            # BatchRandomnessMonitor(),
+        ],
+        # TODO: Check how this is transferred to the scheduler if it is not set.
+        max_epochs=NUM_EPOCHS,
+        benchmark=True,
+    )
